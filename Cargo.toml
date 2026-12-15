@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/bloxy",
+    "crates/common_types",
+    "crates/renderer",
+    "crates/renderer/shaders",
+    "crates/world",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+common_types = { path = "crates/common_types" }
+renderer = { path = "crates/renderer" }
+world = { path = "crates/world" }
+
+sgpu = { path = "../sgpu/crates/sgpu" }
+sgpu-taskgraph = { path = "../sgpu/crates/sgpu-taskgraph" }
+sgpu-shaders = { path = "../sgpu/crates/sgpu-shaders" }
+
+glam = "0.33"
+slotmap = "1.0"
+offset-allocator = "*"

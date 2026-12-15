@@ -1,0 +1,13 @@
+[package]
+name = "renderer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+shaders = { path = "shaders" }
+common_types.workspace = true
+sgpu.workspace = true
+slotmap.workspace = true
+offset-allocator.workspace = true
+glam.workspace = true
