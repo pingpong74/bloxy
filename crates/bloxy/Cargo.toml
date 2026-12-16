@@ -5,3 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+glam.workspace = true
+renderer.workspace = true
+sgpu.workspace = true
+simple-window.workspace = true

@@ -1,11 +1,10 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/bloxy",
-    "crates/common_types",
-    "crates/renderer",
-    "crates/renderer/shaders",
-    "crates/world",
+  "crates/bloxy",
+  "crates/common_types",
+  "crates/renderer",
+  "crates/renderer/shaders",
 ]
 
 [workspace.package]
@@ -16,12 +15,12 @@ license = "MIT"
 [workspace.dependencies]
 common_types = { path = "crates/common_types" }
 renderer = { path = "crates/renderer" }
-world = { path = "crates/world" }
 
 sgpu = { path = "../sgpu/crates/sgpu" }
-sgpu-taskgraph = { path = "../sgpu/crates/sgpu-taskgraph" }
 sgpu-shaders = { path = "../sgpu/crates/sgpu-shaders" }
+sgpu-taskgraph = { path = "../sgpu/crates/sgpu-taskgraph" }
+simple-window = { git = "https://github.com/pingpong74/simple-windowing" }
 
 glam = "0.33"
-slotmap = "1.0"
 offset-allocator = "*"
+slotmap = "1.0"

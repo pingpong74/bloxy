@@ -7,6 +7,8 @@ use spirv_std::{
 
 use crate::voxel_volume::{PalettedGrid, Ray, Traversable, VoxelVolumeInstance, VoxelVolumeMetaData};
 
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct PushConstants {
     pub tlas: TlasId,
     pub voxel_volume_meta_data_buffer: BufferId<Read>,
@@ -14,15 +16,15 @@ pub struct PushConstants {
     pub voxel_volume_buffer: BufferId<Read>,
     pub output: StorageImageId<Write>,
 
-    pub inv_view_proj: Mat4,
-    pub resolution: UVec2,
-    pub _pad: UVec2,
+    pub inv_view_proj: [f32; 16],
+    pub resolution: [u32; 2],
+    pub _pad: [u32; 2],
 }
 
-fn ray(pixel: UVec2, pc: &PushConstants) -> Ray {
-    let ndc = (pixel.as_vec2() + 0.5) / pc.resolution.as_vec2() * 2.0 - 1.0;
-    let near = pc.inv_view_proj * Vec4::new(ndc.x, ndc.y, 0.0, 1.0);
-    let far = pc.inv_view_proj * Vec4::new(ndc.x, ndc.y, 1.0, 1.0);
+fn ray(pixel: UVec2, inv_view_proj: Mat4, resolution: UVec2) -> Ray {
+    let ndc = (pixel.as_vec2() + 0.5) / resolution.as_vec2() * 2.0 - 1.0;
+    let near = inv_view_proj * Vec4::new(ndc.x, ndc.y, 0.0, 1.0);
+    let far = inv_view_proj * Vec4::new(ndc.x, ndc.y, 1.0, 1.0);
     let origin = near.truncate() / near.w;
     let direction = (far.truncate() / far.w - origin).normalize();
 
@@ -31,13 +33,15 @@ fn ray(pixel: UVec2, pc: &PushConstants) -> Ray {
 
 // probably need to fix the thread count
 #[spirv(compute(threads(8, 8, 1)))]
-pub fn cs_main(#[spirv(global_invocation_id)] id: UVec3, #[spirv(push_constant)] pc: &PushConstants) {
+pub fn primary_main(#[spirv(global_invocation_id)] id: UVec3, #[spirv(push_constant)] pc: &PushConstants) {
     let pixel = id.xy();
-    if pixel.x >= pc.resolution.x || pixel.y >= pc.resolution.y {
+    let resolution = UVec2::from_array(pc.resolution);
+    let inv_view_proj = Mat4::from_cols_array(&pc.inv_view_proj);
+    if pixel.x >= resolution.x || pixel.y >= resolution.y {
         return;
     }
 
-    let ray = ray(pixel, pc);
+    let ray = ray(pixel, inv_view_proj, resolution);
 
     let meta_buf = ReadOnlyBuffer::<VoxelVolumeMetaData>::get(pc.voxel_volume_meta_data_buffer);
     let inst_buf = ReadOnlyBuffer::<VoxelVolumeInstance>::get(pc.voxel_volume_instance_buffer);
