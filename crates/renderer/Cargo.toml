@@ -5,12 +5,16 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-shaders = { path = "shaders" }
 common_types.workspace = true
+shaders = { path = "shaders" }
 
 sgpu.workspace = true
 sgpu-taskgraph.workspace = true
+simple-window.workspace = true
 
-slotmap.workspace = true
-offset-allocator.workspace = true
 glam.workspace = true
+offset-allocator.workspace = true
+slotmap.workspace = true
+
+[build-dependencies]
+cargo-gpu-install = "0.11.0"

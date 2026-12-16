@@ -1,59 +1,71 @@
 use super::{Ray, RayHit, Traversable, intersect_aabb};
 use spirv_std::glam::{IVec3, UVec3, Vec3};
 
+// Need to figure out how i can spilt the &[u32] into
+// seperate slices for voxels and materials
+
 /// In raw memory, this MUST MUST MUST
 /// be laid out as:
 /// [num_of_materials][materials_array][voxel_data]
 pub struct PalettedGrid<'a> {
     dims: UVec3,
-    materials: &'a [u32],
-    voxel_data: &'a [u32],
+    raw: &'a [u32],
+    materials_start: u32,
+    num_materials: u32,
+    voxels_start: u32,
+    bits_per_voxel: u32,
 }
 
 impl<'a> PalettedGrid<'a> {
     #[inline]
     fn get_voxel_material(&self, pos: UVec3) -> u32 {
-        let num_of_materials = self.materials.len();
-        if num_of_materials <= 1 {
-            return self.materials.first().copied().unwrap_or(0);
+        if self.num_materials <= 1 {
+            return if self.num_materials == 1 {
+                self.raw[self.materials_start as usize]
+            } else {
+                0
+            };
         }
 
-        let bits_per_voxel = (usize::BITS - (num_of_materials - 1).leading_zeros()) as usize;
         let flat_idx = pos.x as usize + self.dims.x as usize * (pos.y as usize + self.dims.y as usize * pos.z as usize);
+        let bit_offset = flat_idx * self.bits_per_voxel as usize;
+        let word_idx = (bit_offset >> 5) as u32;
+        let bit_in_word = (bit_offset & 31) as u32;
 
-        let bit_offset = flat_idx * bits_per_voxel;
-        let word_idx = bit_offset >> 5;
-        let bit_in_word = bit_offset & 31;
-
-        let mut palette_idx = self.voxel_data.get(word_idx).copied().unwrap_or(0) >> bit_in_word;
-        if bit_in_word + bits_per_voxel > 32 {
-            let high = self.voxel_data.get(word_idx + 1).copied().unwrap_or(0);
+        let mut palette_idx = self.raw[(self.voxels_start + word_idx) as usize] >> bit_in_word;
+        if bit_in_word + self.bits_per_voxel > 32 {
+            let high = self.raw[(self.voxels_start + word_idx + 1) as usize];
             palette_idx |= high << (32 - bit_in_word);
         }
 
-        palette_idx &= (1u32 << bits_per_voxel) - 1;
+        palette_idx &= (1u32 << self.bits_per_voxel) - 1;
 
-        self.materials.get(palette_idx as usize).copied().unwrap_or(0)
+        if palette_idx < self.num_materials {
+            self.raw[(self.materials_start + palette_idx) as usize]
+        } else {
+            0
+        }
     }
 }
 
 impl<'a> Traversable<'a> for PalettedGrid<'a> {
     fn from_raw(raw: &'a [u32], offset: u32, dims: UVec3) -> Self {
         let start = offset as usize;
-        let num_materials = raw[start] as usize;
-        let mat_end = start + 1 + num_materials;
+        let num_materials = raw[start];
 
-        let bits = if num_materials <= 1 {
+        let bits_per_voxel = if num_materials <= 1 {
             0
         } else {
-            (usize::BITS - (num_materials - 1).leading_zeros()) as usize
+            u32::BITS - (num_materials - 1).leading_zeros()
         };
-        let voxel_words = (dims.element_product() as usize * bits + 31) / 32;
 
         Self {
             dims,
-            materials: &raw[start + 1..mat_end],
-            voxel_data: &raw[mat_end..mat_end + voxel_words],
+            raw,
+            materials_start: offset + 1,
+            num_materials,
+            voxels_start: offset + 1 + num_materials,
+            bits_per_voxel,
         }
     }
 

@@ -16,9 +16,9 @@ license = "MIT"
 common_types = { path = "crates/common_types" }
 renderer = { path = "crates/renderer" }
 
-sgpu = { path = "../sgpu/crates/sgpu" }
-sgpu-shaders = { path = "../sgpu/crates/sgpu-shaders" }
-sgpu-taskgraph = { path = "../sgpu/crates/sgpu-taskgraph" }
+sgpu = { package = "sgpu", git = "https://github.com/pingpong74/sgpu.git" }
+sgpu-shaders = { package = "sgpu-shaders", git = "https://github.com/pingpong74/sgpu.git" }
+sgpu-taskgraph = { package = "sgpu-taskgraph", git = "https://github.com/pingpong74/sgpu.git" }
 simple-window = { git = "https://github.com/pingpong74/simple-windowing" }
 
 glam = "0.33"

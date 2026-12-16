@@ -1,5 +1,4 @@
-use glam::{Mat4, UVec2};
-use sgpu::{ComputePipeline, ImageAspect, ImageSubresources, ImageViewDescription, QueueType};
+use sgpu::{ComputePipeline, QueueType};
 use sgpu_taskgraph::{Node, PassBuffer, PassImageView, PassTlas, access};
 use shaders::primary::PushConstants;
 
@@ -21,7 +20,7 @@ pub(super) struct PrimaryPass {
 
 impl Node<Resources, FrameData> for PrimaryPass {
     type Config = ComputePipeline;
-    const QUEUE: sgpu::QueueType = QueueType::Graphics;
+    const QUEUE: QueueType = QueueType::Graphics;
 
     fn declare(resources: &Resources, primary_pipeline: &Self::Config, write: &mut sgpu_taskgraph::NodeWriter) -> Self {
         Self {
@@ -31,19 +30,7 @@ impl Node<Resources, FrameData> for PrimaryPass {
             voxel_volume_instance_buffer: write.buffer(resources.voxel_volume_instance_buffer),
             voxel_volume_meta_buffer: write.buffer(resources.voxel_volume_meta_buffer),
 
-            output_img: write.view(
-                resources.output_img,
-                &ImageViewDescription {
-                    view_type: sgpu::ImageViewType::Type2D,
-                    subresources: ImageSubresources {
-                        aspect: ImageAspect::COLOR,
-                        mip_level: 0,
-                        level_count: 1,
-                        base_array_layer: 0,
-                        layer_count: 1,
-                    },
-                },
-            ),
+            output_img: write.default_view(resources.output_img),
 
             primary_pipeline: *primary_pipeline,
         }
@@ -56,20 +43,27 @@ impl Node<Resources, FrameData> for PrimaryPass {
         let voxel_volume_meta_data_buffer = context.buffer(self.voxel_volume_meta_buffer).descriptor_index();
         let output = context.storage_id(self.output_img);
 
+        context.cmd().bind_compute_pipeline(&self.primary_pipeline);
+
         context.cmd().push_constants(&PushConstants {
             tlas,
             voxel_volume_buffer,
             voxel_volume_instance_buffer,
             voxel_volume_meta_data_buffer,
             output,
+            camera_pos: data.camera.position.to_array(),
+            forward: data.camera.forward.to_array(),
+            right: data.camera.right.to_array(),
+            up: data.camera.up.to_array(),
+            fov_scale: data.camera.fov_scale,
+            aspect: data.camera.aspect,
             resolution: [
                 data.width,
                 data.height,
             ],
-            inv_view_proj: data.inv_view_proj.to_cols_array(),
             _pad: [0; 2],
         });
 
-        context.cmd().dispatch((data.width + 7) / 8, (data.height + 7) / 8, 1);
+        context.cmd().dispatch(data.width.div_ceil(8), data.height.div_ceil(8), 1);
     }
 }

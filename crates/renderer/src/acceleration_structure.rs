@@ -1,16 +1,11 @@
-use std::ops::Mul;
-
 use crate::{
     VoxelVolumeId, VoxelVolumeInstanceId,
     storage::{BlockBuffer, BlockBufferAllocation, StagingBuffer, StorageBuffer, StorageBufferAllocation},
 };
 use common_types::voxel_volume::VoxelVolume;
 use glam::{Mat4, Quat, UVec3, Vec3};
-use sgpu::{AccelerationStructureFlags, AccessType, Blas, BlasBuild, BlasGeometry, BlasGeometryType, BlasInstance, Buffer, BufferUsage, CommandBuffer, GeometryFlags, InstanceFlags, Tlas};
-use shaders::{
-    VOXEL_WIDTH,
-    voxel_volume::{VoxelVolumeInstance, VoxelVolumeMetaData},
-};
+use sgpu::{AccelerationStructureFlags, AccessType, Blas, BlasBuild, BlasGeometry, BlasGeometryType, BlasInstance, Buffer, BufferUsage, GeometryFlags, InstanceFlags, QueueType, Tlas};
+use shaders::{VOXEL_WIDTH, voxel_volume::VoxelVolumeMetaData};
 use slotmap::{DefaultKey, SlotMap};
 
 pub const MAX_INSTANCES_AND_BLAS: u32 = 100;
@@ -24,7 +19,9 @@ struct VolumeSlot {
 }
 
 struct InstanceSlot {
-    voxel_volume_instance_allocation: BlockBufferAllocation,
+    /// Index of the record inside `instances`.
+    index: usize,
+    dimensions: UVec3,
 }
 
 pub(crate) struct AccelerationStructure {
@@ -33,18 +30,18 @@ pub(crate) struct AccelerationStructure {
     tlas_scratch_buffer: Buffer,
 
     voxel_volume_blases: SlotMap<DefaultKey, VolumeSlot>,
-    voxel_volume_instance: SlotMap<DefaultKey, InstanceSlot>,
+    voxel_volume_instances: SlotMap<DefaultKey, InstanceSlot>,
+    // This is stored in TLAS order, will be useful in future when we make the scene dynamic
+    instances: Vec<BlasInstance>,
 
     voxel_volume_meta_buffer: BlockBuffer,
-    voxel_volume_instance_buffer: BlockBuffer,
+    voxel_volume_instance_buffer: Option<Buffer>,
     voxel_volume_buffer: StorageBuffer,
 
-    // trafer and staging
+    // transfers and staging
     staging_buffer: StagingBuffer,
-    to_build: Vec<VoxelVolumeId>,
 
-    // I can just keep 1 BLAS and scale it about based on the voxel volume...
-    // all this just remains constant through out
+    // every instance is the same unscaled voxel volume
     blas: Blas,
     blas_storage_buffer: Buffer,
     blas_aabb_buffer: Buffer,
@@ -64,7 +61,7 @@ impl AccelerationStructure {
         });
 
         let tlas_scratch_buffer = sgpu::create_buffer(&sgpu::BufferDescription {
-            usage: BufferUsage::ACCELERATION_STRUCTURE_BUILD_INPUT,
+            usage: BufferUsage::STORAGE | BufferUsage::ACCELERATION_STRUCTURE_BUILD_INPUT,
             size: tlas_sizes.scratch_size,
             memory_type: sgpu::MemoryType::DeviceLocal,
         });
@@ -75,15 +72,6 @@ impl AccelerationStructure {
             buffer: tlas_storage_buffer,
             offset: 0,
         });
-
-        let voxel_volume_instance_buffer = BlockBuffer::new(
-            std::mem::size_of::<VoxelVolumeInstance>() as u32,
-            &sgpu::BufferDescription {
-                usage: BufferUsage::TRANSFER_DST | BufferUsage::STORAGE | BufferUsage::ACCELERATION_STRUCTURE_BUILD_INPUT,
-                size: std::mem::size_of::<VoxelVolumeInstance>() as u64 * MAX_INSTANCES_AND_BLAS as u64,
-                memory_type: sgpu::MemoryType::DeviceLocal,
-            },
-        );
 
         let blas_size = sgpu::blas_build_sizes(&sgpu::BlasBuildSizesDescription {
             geometries: &[
@@ -103,7 +91,7 @@ impl AccelerationStructure {
         });
 
         let blas_aabb_buffer = sgpu::create_buffer(&sgpu::BufferDescription {
-            usage: BufferUsage::ACCELERATION_STRUCTURE_BUILD_INPUT,
+            usage: BufferUsage::ACCELERATION_STRUCTURE_BUILD_INPUT | BufferUsage::TRANSFER_DST,
             size: 24,
             memory_type: sgpu::MemoryType::DeviceLocal,
         });
@@ -123,10 +111,9 @@ impl AccelerationStructure {
             offset: 0,
         });
 
-        let mut cmd = sgpu::record(sgpu::QueueType::Compute);
+        assert!(blas_size.scratch_size < tlas_sizes.scratch_size);
 
-        cmd.fill_buffer(voxel_volume_instance_buffer.buffer(), 0, std::mem::size_of::<VoxelVolumeInstance>() as u64 * MAX_INSTANCES_AND_BLAS as u64, 0);
-
+        let mut cmd = sgpu::record(QueueType::Graphics);
         cmd.update_buffer(
             blas_aabb_buffer,
             0,
@@ -138,12 +125,8 @@ impl AccelerationStructure {
             previous_accesses: &[AccessType::TransferWrite],
             next_accesses: &[AccessType::AccelerationStructureBuildInputRead],
         });
-
         cmd.build_blas(BlasBuild::Build(blas), tlas_scratch_buffer);
-
         sgpu::wait(sgpu::submit(&[cmd]));
-
-        assert!(blas_size.scratch_size < tlas_sizes.scratch_size);
 
         Self {
             // all tlas related data
@@ -153,7 +136,8 @@ impl AccelerationStructure {
 
             // CPU side tracking
             voxel_volume_blases: SlotMap::default(),
-            voxel_volume_instance: SlotMap::default(),
+            voxel_volume_instances: SlotMap::default(),
+            instances: Vec::new(),
 
             // voxel volume and instance data
             voxel_volume_buffer: StorageBuffer::new(&sgpu::BufferDescription {
@@ -169,11 +153,10 @@ impl AccelerationStructure {
                     memory_type: sgpu::MemoryType::DeviceLocal,
                 },
             ),
-            voxel_volume_instance_buffer,
+            voxel_volume_instance_buffer: None,
 
             // transfers and builds
             staging_buffer: StagingBuffer::new(STAGING_BUFFER_SIZE),
-            to_build: Vec::new(),
 
             // blas data
             blas,
@@ -195,8 +178,12 @@ impl AccelerationStructure {
             return None;
         };
 
+        // Since we are storing index instead of byte offset
+        // this needs to be converted into an index
+        assert_eq!(voxel_volume_allocation.offset() % 4, 0, "voxel volume allocations must be word aligned");
+
         self.staging_buffer.queue_upload(&volume.raw(), self.voxel_volume_buffer.buffer(), voxel_volume_allocation.offset() as u64);
-        self.staging_buffer.queue_upload(&[VoxelVolumeMetaData::new(volume.dimensions.to_array(), volume.raw_type(), voxel_volume_allocation.offset())], self.voxel_volume_meta_buffer.buffer(), voxel_volume_meta_allocation.offset() as u64);
+        self.staging_buffer.queue_upload(&[VoxelVolumeMetaData::new(volume.dimensions.to_array(), volume.raw_type(), voxel_volume_allocation.offset() / 4)], self.voxel_volume_meta_buffer.buffer(), voxel_volume_meta_allocation.offset() as u64);
 
         Some(VoxelVolumeId {
             id: self.voxel_volume_blases.insert(VolumeSlot {
@@ -208,40 +195,100 @@ impl AccelerationStructure {
     }
 
     pub(crate) fn new_voxel_volume_instance(&mut self, volume_id: VoxelVolumeId, position: Vec3, rotation: Quat, scale: Vec3) -> Option<VoxelVolumeInstanceId> {
-        let Some(voxel_volume) = self.voxel_volume_blases.get(volume_id.id) else {
-            return None;
+        let volume = self.voxel_volume_blases.get(volume_id.id)?;
+
+        let record = BlasInstance {
+            transform: to_row_major_3x4(Mat4::from_scale_rotation_translation(scale * volume.dimensions.as_vec3() * VOXEL_WIDTH, rotation, position)),
+            custom_index: volume.voxel_volume_meta_allocation.offset() / std::mem::size_of::<VoxelVolumeMetaData>() as u32,
+            mask: 0xFF,
+            sbt_offset: 0,
+            flags: InstanceFlags::empty(),
+            blas: self.blas,
         };
 
-        let voxel_volume_instance_allocation = self.voxel_volume_instance_buffer.allocate()?;
-        self.staging_buffer.queue_upload(
-            &BlasInstance {
-                transform: to_row_major_3x4(Mat4::from_scale_rotation_translation(scale * voxel_volume.dimensions.as_vec3() * VOXEL_WIDTH, rotation, position)),
-                custom_index: voxel_volume.voxel_volume_meta_allocation.offset() / std::mem::size_of::<VoxelVolumeMetaData>() as u32,
-                mask: 0xFF,
-                sbt_offset: 0,
-                flags: InstanceFlags::empty(),
-                blas: self.blas,
-            }
-            .bytes(),
-            self.voxel_volume_instance_buffer.buffer(),
-            voxel_volume_instance_allocation.offset() as u64,
-        );
+        let index = self.instances.len();
+        self.instances.push(record);
 
         Some(VoxelVolumeInstanceId {
-            id: self.voxel_volume_instance.insert(InstanceSlot {
-                voxel_volume_instance_allocation,
+            id: self.voxel_volume_instances.insert(InstanceSlot {
+                index,
+                dimensions: volume.dimensions,
             }),
         })
     }
 
     pub(crate) fn update_voxel_volume_instance(&mut self, voxel_volume_instance_id: VoxelVolumeInstanceId, position: Vec3, rotation: Quat, scale: Vec3) {}
 
-    pub(crate) fn copy_staged_data(&mut self, cmd_buffer: &mut CommandBuffer) {
-        self.staging_buffer.record_uploads(cmd_buffer);
+    /// Uploads everything and builds the acceleration structure.
+    pub(crate) fn upload(&mut self) {
+        let mut cmd = sgpu::record(QueueType::Graphics);
+        self.staging_buffer.record_uploads(&mut cmd);
+
+        if self.instances.is_empty() {
+            sgpu::wait(sgpu::submit(&[cmd]));
+            return;
+        }
+
+        let instance_buffer = sgpu::create_buffer(&sgpu::BufferDescription {
+            usage: BufferUsage::STORAGE | BufferUsage::ACCELERATION_STRUCTURE_BUILD_INPUT,
+            size: sgpu::BLAS_INSTANCE_SIZE * self.instances.len() as u64,
+            memory_type: sgpu::MemoryType::HostVisible,
+        });
+
+        {
+            let dst = sgpu::buffer_as_slice_mut::<u8>(&instance_buffer);
+            for (index, record) in self.instances.iter().enumerate() {
+                let start = index * sgpu::BLAS_INSTANCE_SIZE as usize;
+                dst[start..start + sgpu::BLAS_INSTANCE_SIZE as usize].copy_from_slice(&record.bytes());
+            }
+        }
+
+        cmd.global_barrier(&sgpu::GlobalBarrier {
+            previous_accesses: &[
+                AccessType::TransferWrite,
+                AccessType::HostWrite,
+            ],
+            next_accesses: &[AccessType::AccelerationStructureBuildInputRead],
+        });
+        cmd.build_tlas(sgpu::TlasBuild::Build(self.tlas), instance_buffer, self.tlas_scratch_buffer);
+
+        sgpu::wait(sgpu::submit(&[cmd]));
+
+        self.voxel_volume_instance_buffer = Some(instance_buffer);
     }
 
-    pub(crate) fn build_tlas(&mut self, cmd_buffer: &mut CommandBuffer) {
-        cmd_buffer.build_tlas(sgpu::TlasBuild::Build(self.tlas), self.voxel_volume_instance_buffer.buffer(), self.tlas_scratch_buffer);
+    pub(crate) fn tlas(&self) -> Tlas {
+        self.tlas
+    }
+
+    pub(crate) fn voxel_volume_buffer(&self) -> Buffer {
+        self.voxel_volume_buffer.buffer()
+    }
+
+    pub(crate) fn voxel_volume_meta_buffer(&self) -> Buffer {
+        self.voxel_volume_meta_buffer.buffer()
+    }
+
+    pub(crate) fn voxel_volume_instance_buffer(&self) -> Buffer {
+        self.voxel_volume_instance_buffer.expect("`upload` must run before the instance buffer is read")
+    }
+
+    pub(crate) fn destroy(&mut self) {
+        sgpu::destroy_blas(self.blas);
+        sgpu::destroy_tlas(self.tlas);
+
+        sgpu::destroy_buffer(self.blas_storage_buffer);
+        sgpu::destroy_buffer(self.blas_aabb_buffer);
+        sgpu::destroy_buffer(self.tlas_storage_buffer);
+        sgpu::destroy_buffer(self.tlas_scratch_buffer);
+
+        sgpu::destroy_buffer(self.voxel_volume_buffer.buffer());
+        sgpu::destroy_buffer(self.voxel_volume_meta_buffer.buffer());
+        sgpu::destroy_buffer(self.staging_buffer.buffer());
+
+        if let Some(buffer) = self.voxel_volume_instance_buffer.take() {
+            sgpu::destroy_buffer(buffer);
+        }
     }
 }
 

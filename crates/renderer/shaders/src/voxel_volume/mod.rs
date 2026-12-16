@@ -13,7 +13,7 @@ pub struct VoxelVolumeInstance {
     pub custom_index_and_mask: u32,
     /// [sbt_offset 24 bits, instance_flags 8 bits]
     pub sbt_offset_and_flags: u32,
-    pub blas_device_address: u64,
+    pub _blas_device_address: [u32; 2],
 }
 
 /// The first 2 fields match `VkAabbPositionsKHR`
@@ -23,9 +23,9 @@ pub struct VoxelVolumeInstance {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct VoxelVolumeMetaData {
-    dimensions: UVec3,
-    voxel_volume_type: u32,
-    offset: u32,
+    pub(crate) dimensions: UVec3,
+    pub(crate) voxel_volume_type: u32,
+    pub(crate) offset: u32,
 }
 
 impl VoxelVolumeMetaData {
@@ -35,18 +35,6 @@ impl VoxelVolumeMetaData {
             voxel_volume_type,
             offset,
         }
-    }
-
-    pub fn dimensions(&self) -> UVec3 {
-        self.dimensions
-    }
-
-    pub fn offset(&self) -> u32 {
-        self.offset
-    }
-
-    pub fn voxel_volume_type(&self) -> u32 {
-        self.voxel_volume_type
     }
 }
 

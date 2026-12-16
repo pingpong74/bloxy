@@ -1,4 +1,4 @@
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use simple_window::{InputManager, KeyCode};
 
 #[derive(Debug, Clone, Copy)]
@@ -12,7 +12,6 @@ pub struct Camera {
 
     pub aspect: f32,
     pub fovy: f32,
-    pub znear: f32,
 }
 
 impl Camera {
@@ -21,11 +20,10 @@ impl Camera {
             position,
             yaw,
             pitch,
-            move_speed: 25.0,
+            move_speed: 3.0,
             mouse_sensitivity: 0.002,
             aspect,
             fovy: 70_f32.to_radians(),
-            znear: 0.1,
         }
     }
 
@@ -49,13 +47,9 @@ impl Camera {
         self.position
     }
 
-    /// Reversed z, infinite far plane
-    pub fn projection(&self) -> Mat4 {
-        glam::camera::rh::proj::vulkan::perspective_infinite_reverse(self.fovy, self.aspect, self.znear)
-    }
-
-    pub fn view(&self) -> Mat4 {
-        glam::camera::rh::view::look_at_mat4(self.position, self.position + self.forward(), self.up())
+    /// `tan(fov / 2)`: the half height of the view plane at one unit forward.
+    pub fn fov_scale(&self) -> f32 {
+        (self.fovy * 0.5).tan()
     }
 
     pub fn process_input(&mut self, input: &InputManager, dt: f64) {
