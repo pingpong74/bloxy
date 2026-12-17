@@ -16,10 +16,6 @@ pub struct VoxelVolumeInstance {
     pub _blas_device_address: [u32; 2],
 }
 
-/// The first 2 fields match `VkAabbPositionsKHR`
-/// used for builds with stride of 32
-/// Moreover, the aabbs are pretty much just unscaled voxel volume
-/// uses the default voxel width to calculate the dimensions (This is ensured as all voxel scaling comes via `VoxelVolumeInstance`)
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct VoxelVolumeMetaData {

@@ -7,8 +7,11 @@ const SHADER_MODULE: &[u8] = include_bytes!(env!("SHADERS_SPV"));
 
 mod post;
 mod primary;
+mod upload;
 
 pub(crate) fn build_task_graph(taskgraph: &mut TaskGraph<'static, Resources, FrameData>, pipelines: &Pipelines) {
+    taskgraph.add_node::<upload::TlasUpdate>(());
+    taskgraph.add_node::<upload::UploadPass>(());
     taskgraph.add_node::<primary::PrimaryPass>(pipelines.primary);
     taskgraph.add_node::<post::PostPass>(post::PostConfig {
         pipeline: pipelines.post,

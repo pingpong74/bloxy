@@ -161,6 +161,11 @@ impl StagingBuffer {
         true
     }
 
+    pub fn get_uploads(&mut self) -> HashMap<Buffer, Vec<BufferCopyRegion>> {
+        self.head = 0;
+        std::mem::take(&mut self.pending_uploads)
+    }
+
     pub fn record_uploads(&mut self, cmd_buffer: &mut CommandBuffer) {
         for (dst, regions) in self.pending_uploads.drain() {
             cmd_buffer.copy_buffer(self.buffer, dst, &regions);

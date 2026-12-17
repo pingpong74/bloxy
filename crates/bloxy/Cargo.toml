@@ -8,3 +8,4 @@ license.workspace = true
 glam.workspace = true
 renderer.workspace = true
 simple-window.workspace = true
+common_types.workspace = true

@@ -139,6 +139,7 @@ dependencies = [
 name = "bloxy"
 version = "0.1.0"
 dependencies = [
+ "common_types",
  "glam 0.33.12",
  "renderer",
  "simple-window",
