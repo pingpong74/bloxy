@@ -5,17 +5,12 @@ use sgpu::{Buffer, BufferCopyRegion, BufferDescription, BufferUsage, CommandBuff
 
 pub struct StorageBufferAllocation {
     allocation: Allocation,
-    size: u64,
     buffer: Buffer,
 }
 
 impl StorageBufferAllocation {
     pub fn offset(&self) -> u32 {
         self.allocation.offset
-    }
-
-    pub fn size(&self) -> u64 {
-        self.size
     }
 }
 
@@ -43,12 +38,12 @@ impl StorageBuffer {
         }
         self.allocator.allocate(size as u32).map(|allocation| StorageBufferAllocation {
             allocation,
-            size,
             buffer: self.buffer(),
         })
     }
 
     pub fn free(&mut self, allocation: StorageBufferAllocation) {
+        assert!(self.buffer == allocation.buffer);
         self.allocator.free(allocation.allocation);
     }
 }
@@ -68,7 +63,6 @@ pub struct BlockBuffer {
     buffer: Buffer,
     free_indices: Vec<u32>,
     stride: u32,
-    num_of_objs: u32,
 }
 
 impl BlockBuffer {
@@ -82,16 +76,11 @@ impl BlockBuffer {
             buffer: create_buffer(desc),
             free_indices: (0..num_of_objs).rev().collect(),
             stride,
-            num_of_objs,
         }
     }
 
     pub fn buffer(&self) -> Buffer {
         self.buffer
-    }
-
-    pub fn size(&self) -> u64 {
-        self.num_of_objs as u64 * self.stride as u64
     }
 
     /// Returns a byte offset into the buffer.

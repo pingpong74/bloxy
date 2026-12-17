@@ -1,5 +1,5 @@
 use crate::camera::Camera;
-use common_types::{VOXEL_WIDTH, voxel_volume::test_volume};
+use common_types::voxel_volume::test_volume;
 use glam::{Quat, UVec3, Vec3};
 use renderer::{CameraData, Renderer, VoxelVolumeInstanceId};
 use simple_window::{UpdateInfo, Window};
