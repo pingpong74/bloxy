@@ -12,6 +12,9 @@ pub(super) struct PrimaryPass {
     voxel_volume_instance_buffer: PassBuffer<access::ComputeRead>,
     voxel_volume_buffer: PassBuffer<access::ComputeRead>,
 
+    // materials
+    materials_buffer: PassBuffer<access::ComputeRead>,
+
     // out
     output_img: PassImageView<access::ComputeWrite>,
 
@@ -30,6 +33,8 @@ impl Node<Resources, FrameData> for PrimaryPass {
             voxel_volume_instance_buffer: write.buffer(resources.voxel_volume_instance_buffer),
             voxel_volume_meta_buffer: write.buffer(resources.voxel_volume_meta_buffer),
 
+            materials_buffer: write.buffer(resources.materials_buffer),
+
             output_img: write.default_view(resources.output_img),
 
             primary_pipeline: *primary_pipeline,
@@ -41,6 +46,7 @@ impl Node<Resources, FrameData> for PrimaryPass {
         let voxel_volume_buffer = context.buffer(self.voxel_volume_buffer).descriptor_index();
         let voxel_volume_instance_buffer = context.buffer(self.voxel_volume_instance_buffer).descriptor_index();
         let voxel_volume_meta_data_buffer = context.buffer(self.voxel_volume_meta_buffer).descriptor_index();
+        let material_buffer = context.buffer(self.materials_buffer).descriptor_index();
         let output = context.storage_id(self.output_img);
 
         context.cmd().bind_compute_pipeline(&self.primary_pipeline);
@@ -50,6 +56,7 @@ impl Node<Resources, FrameData> for PrimaryPass {
             voxel_volume_buffer,
             voxel_volume_instance_buffer,
             voxel_volume_meta_data_buffer,
+            material_buffer,
             output,
             camera_pos: data.camera.position.to_array(),
             forward: data.camera.forward.to_array(),
@@ -61,7 +68,8 @@ impl Node<Resources, FrameData> for PrimaryPass {
                 data.width,
                 data.height,
             ],
-            _pad: [0; 2],
+            num_materials: data.num_materials,
+            _pad: 0,
         });
 
         context.cmd().dispatch(data.width.div_ceil(8), data.height.div_ceil(8), 1);

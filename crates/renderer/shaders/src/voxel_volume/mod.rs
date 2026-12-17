@@ -16,6 +16,14 @@ pub struct VoxelVolumeInstance {
     pub _blas_device_address: [u32; 2],
 }
 
+/// Rendering data for one material. Must match `common_types::MaterialMetaData`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MaterialMetaData {
+    pub base_color: [f32; 3],
+    pub emissive: [f32; 3],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct VoxelVolumeMetaData {

@@ -1,15 +1,19 @@
 use std::collections::HashMap;
 
-use common_types::voxel_volume::VoxelVolume;
+use common_types::{MaterialMetaData, voxel_volume::VoxelVolume};
 use glam::{Quat, Vec3};
 use sgpu::{Image, ImageDescription, ImageUsage, MemoryType, SgpuInititizationInfo, Swapchain, SwapchainDescription};
 use sgpu_taskgraph::{PassBufferId, PassImageId, PassTlasId, TaskGraph};
 use slotmap::DefaultKey;
 
 use crate::acceleration_structure::AccelerationStructure;
+use crate::materials::Materials;
 use crate::passes::{Pipelines, build_task_graph};
 
+pub use shaders::VOXEL_WIDTH;
+
 mod acceleration_structure;
+mod materials;
 mod passes;
 mod storage;
 
@@ -42,16 +46,18 @@ pub struct Renderer {
     res: Resources,
 
     acceleration_structure: AccelerationStructure,
+    materials: Materials,
     pipelines: Pipelines,
 }
 
 impl Renderer {
-    pub fn new(window: &simple_window::Window, width: u32, height: u32) -> Self {
+    pub fn new(window: &simple_window::Window, width: u32, height: u32, material_data: &[MaterialMetaData]) -> Self {
         sgpu::sgpu_init(&SgpuInititizationInfo {
             ray_tracing: true,
             ..SgpuInititizationInfo::default_from_window(window)
         });
 
+        let materials = Materials::new(material_data);
         let acceleration_structure = AccelerationStructure::new();
 
         let width = width.max(1);
@@ -94,6 +100,7 @@ impl Renderer {
             voxel_volume_instance_buffer: graph.add_buffer(acceleration_structure.voxel_volume_instance_buffer()),
             voxel_volume_buffer: graph.add_buffer(acceleration_structure.voxel_volume_buffer()),
             staging_buffer: graph.add_buffer(acceleration_structure.staging_buffer()),
+            materials_buffer: graph.add_buffer(materials.buffer()),
         };
 
         build_task_graph(&mut graph, &pipelines);
@@ -107,6 +114,7 @@ impl Renderer {
             graph,
             res,
             acceleration_structure,
+            materials,
             pipelines,
         }
     }
@@ -128,6 +136,7 @@ impl Renderer {
                 camera: *camera,
                 update_tlas,
                 pending_uploads: self.acceleration_structure.get_uploads(),
+                num_materials: self.materials.len(),
                 width,
                 height,
             },
@@ -185,6 +194,7 @@ impl Drop for Renderer {
 
         self.pipelines.destroy();
         self.acceleration_structure.destroy();
+        self.materials.destroy();
     }
 }
 
@@ -192,6 +202,7 @@ impl Drop for Renderer {
 pub(crate) struct FrameData {
     pub(crate) camera: CameraData,
     pub(crate) pending_uploads: HashMap<sgpu::Buffer, Vec<sgpu::BufferCopyRegion>>,
+    pub(crate) num_materials: u32,
     pub(crate) update_tlas: bool,
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -206,6 +217,7 @@ pub(crate) struct Resources {
     pub(crate) voxel_volume_buffer: PassBufferId,
 
     pub(crate) staging_buffer: PassBufferId,
+    pub(crate) materials_buffer: PassBufferId,
 
     pub(crate) output_img: PassImageId,
     pub(crate) swapchain: PassImageId,

@@ -1,20 +1,18 @@
 use crate::camera::Camera;
-use common_types::voxel_volume::test_volume;
-use glam::{Quat, UVec3, Vec3};
-use renderer::{CameraData, Renderer, VoxelVolumeInstanceId};
+use crate::scene::TestScene;
+use renderer::{CameraData, Renderer};
 use simple_window::{UpdateInfo, Window};
 
 pub struct Application {
     camera: Camera,
     renderer: Renderer,
+    scene: TestScene,
 
     width: u32,
     height: u32,
     time: f64,
 
     is_cursor_locked: bool,
-
-    volumes: [VoxelVolumeInstanceId; 2],
 }
 
 impl simple_window::Application for Application {
@@ -23,25 +21,19 @@ impl simple_window::Application for Application {
         let width = size.width.max(1);
         let height = size.height.max(1);
 
-        let camera = Camera::new(glam::vec3(0.0, 1.6, 3.2), width as f32 / height as f32, -std::f64::consts::FRAC_PI_2, -0.18);
-        let mut renderer = Renderer::new(window, width, height);
-
-        let dimensions = UVec3::new(20, 20, 10);
-        let voxel_volume_id = renderer.new_voxel_volume(test_volume(dimensions)).expect("staging buffer is large enough for the test volume");
-        let volume_1 = renderer.new_voxel_volume_instance(voxel_volume_id, Vec3::ZERO, Quat::IDENTITY, Vec3::ONE).expect("Should work");
-        let volume_2 = renderer.new_voxel_volume_instance(voxel_volume_id, Vec3::new(5.0, 2.0, 0.0), Quat::from_euler(glam::EulerRot::XYX, 0.2, 0.1, 0.45), Vec3::ONE).expect("Should work");
-        renderer.upload_and_build();
+        let camera = Camera::new(glam::vec3(0.0, 0.55, 9.8), width as f32 / height as f32, -std::f64::consts::FRAC_PI_2, -0.03);
+        let mut renderer = Renderer::new(window, width, height, &crate::scene::materials());
+        let scene = TestScene::new(&mut renderer);
 
         Application {
             camera,
             renderer,
+            scene,
             width,
             height,
             time: 0.0,
 
             is_cursor_locked: true,
-
-            volumes: [volume_1, volume_2],
         }
     }
 
@@ -74,20 +66,7 @@ impl simple_window::Application for Application {
             self.resize(update_info.width, update_info.height);
         }
 
-        {
-            let t = self.time as f32;
-
-            let pos_1 = Vec3::new(-18.0, (t * 1.5).sin() * 0.5, 0.0) * 0.25;
-            let rot_1 = Quat::from_rotation_y(t * 0.7);
-            let scale_1 = Vec3::ONE;
-
-            let pos_2 = Vec3::new(18.0 + t.cos() * 1.5, 2.0 + (t * 2.0).sin() * 0.75, t.sin() * 1.5) * 0.25;
-            let rot_2 = Quat::from_euler(glam::EulerRot::YXZ, t * 0.8, t * 0.5, 0.45);
-            let scale_2 = Vec3::splat(1.0 + (t * 1.2).sin() * 0.15);
-
-            self.renderer.update_voxel_volume_instance(self.volumes[0], pos_1, rot_1, scale_1);
-            self.renderer.update_voxel_volume_instance(self.volumes[1], pos_2, rot_2, scale_2);
-        }
+        self.scene.update(self.time as f32, &mut self.renderer);
 
         self.renderer.render(&CameraData {
             position: self.camera.position(),

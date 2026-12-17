@@ -8,7 +8,7 @@ use spirv_std::{
     spirv,
 };
 
-use crate::voxel_volume::{PalettedGrid, Ray, Traversable, VoxelVolumeInstance, VoxelVolumeMetaData};
+use crate::voxel_volume::{MaterialMetaData, PalettedGrid, Ray, Traversable, VoxelVolumeInstance, VoxelVolumeMetaData};
 
 const FAR: f32 = 10_000.0;
 const LIGHT_DIR: Vec3 = Vec3::new(0.4, 0.8, 0.3);
@@ -20,6 +20,7 @@ pub struct PushConstants {
     pub voxel_volume_meta_data_buffer: BufferId<Read>,
     pub voxel_volume_instance_buffer: BufferId<Read>,
     pub voxel_volume_buffer: BufferId<Read>,
+    pub material_buffer: BufferId<Read>,
     pub output: StorageImageId<Write>,
 
     pub camera_pos: [f32; 3],
@@ -29,17 +30,8 @@ pub struct PushConstants {
     pub fov_scale: f32,
     pub aspect: f32,
     pub resolution: [u32; 2],
-    pub _pad: [u32; 2],
-}
-
-/// One colour per material the CPU palette can hold. Material 0 is air.
-fn material_color(material: u32) -> Vec3 {
-    match material {
-        1 => Vec3::new(0.62, 0.60, 0.56),
-        2 => Vec3::new(0.45, 0.55, 0.75),
-        3 => Vec3::new(0.85, 0.45, 0.35),
-        _ => Vec3::new(0.8, 0.8, 0.8),
-    }
+    pub num_materials: u32,
+    pub _pad: u32,
 }
 
 #[spirv(compute(threads(8, 8, 1)))]
@@ -58,6 +50,7 @@ pub fn primary_main(#[spirv(global_invocation_id)] id: UVec3, #[spirv(push_const
     let meta_buf = ReadOnlyBuffer::<VoxelVolumeMetaData>::get(pc.voxel_volume_meta_data_buffer);
     let inst_buf = ReadOnlyBuffer::<VoxelVolumeInstance>::get(pc.voxel_volume_instance_buffer);
     let raw_voxels = ReadOnlyBuffer::<u32>::get(pc.voxel_volume_buffer);
+    let material_buf = ReadOnlyBuffer::<MaterialMetaData>::get(pc.material_buffer);
 
     let tlas = pc.tlas.get_tlas();
 
@@ -103,9 +96,12 @@ pub fn primary_main(#[spirv(global_invocation_id)] id: UVec3, #[spirv(push_const
         }
     }
 
-    let color = if hit_material != 0 {
+    let color = if hit_material != 0 && hit_material < pc.num_materials {
+        let material = material_buf.load_indexed(hit_material);
+        let base_color = Vec3::from_array(material.base_color);
+        let emissive = Vec3::from_array(material.emissive);
         let n_dot_l = world_normal.dot(LIGHT_DIR.normalize()).max(0.0);
-        material_color(hit_material) * (0.25 + 0.75 * n_dot_l)
+        base_color * (0.25 + 0.75 * n_dot_l) + emissive * (0.65 + 0.35 * n_dot_l)
     } else {
         Vec3::new(0.05, 0.07, 0.1)
     };
