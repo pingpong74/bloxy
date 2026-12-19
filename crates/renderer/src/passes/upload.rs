@@ -1,6 +1,8 @@
 use sgpu::{QueueType, TlasBuild};
 use sgpu_taskgraph::{Node, PassBuffer, PassTlas, access};
 
+use crate::acceleration_structure::AccelerationStructureBuildMode;
+
 use super::{FrameData, Resources};
 
 pub(super) struct UploadPass {
@@ -62,18 +64,19 @@ impl Node<Resources, FrameData> for TlasUpdate {
     }
 
     fn execute(&self, data: &FrameData, context: &mut sgpu_taskgraph::ExecutionContext<'_>) {
-        if data.update_tlas {
-            let tlas = context.tlas(self.tlas);
-            let instances = context.buffer(self.instance_buffer);
-            let scratch = context.buffer(self.scratch_buffer);
-            context.cmd().build_tlas(
-                TlasBuild::Update {
-                    src: tlas,
-                    dst: tlas,
-                },
-                instances,
-                scratch,
-            );
-        }
+        let tlas = context.tlas(self.tlas);
+        let instances = context.buffer(self.instance_buffer);
+        let scratch = context.buffer(self.scratch_buffer);
+
+        let build_mode = match data.tlas_build_mode {
+            AccelerationStructureBuildMode::Build => TlasBuild::Build(tlas),
+            AccelerationStructureBuildMode::Update => TlasBuild::Update {
+                src: tlas,
+                dst: tlas,
+            },
+            AccelerationStructureBuildMode::None => return,
+        };
+
+        context.cmd().build_tlas(build_mode, instances, data.num_instances, scratch);
     }
 }

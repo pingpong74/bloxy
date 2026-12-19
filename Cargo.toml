@@ -22,5 +22,9 @@ sgpu-taskgraph = { package = "sgpu-taskgraph", git = "https://github.com/pingpon
 simple-window = { git = "https://github.com/pingpong74/simple-windowing" }
 
 glam = "0.33"
-offset-allocator = "*"
 slotmap = "1.0"
+
+[patch."https://github.com/pingpong74/sgpu.git"]
+sgpu = { path = "../sgpu/crates/sgpu" }
+sgpu-shaders = { path = "../sgpu/crates/sgpu-shaders" }
+sgpu-taskgraph = { path = "../sgpu/crates/sgpu-taskgraph" }

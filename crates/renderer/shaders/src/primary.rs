@@ -8,7 +8,7 @@ use spirv_std::{
     spirv,
 };
 
-use crate::voxel_volume::{MaterialMetaData, PalettedGrid, Ray, Traversable, VoxelVolumeInstance, VoxelVolumeMetaData};
+use crate::voxel_volume::{BrickMap, MaterialMetaData, PalettedGrid, Ray, SixtyFourTree, Traversable, VoxelVolumeInstance, VoxelVolumeMetaData};
 
 const FAR: f32 = 10_000.0;
 const LIGHT_DIR: Vec3 = Vec3::new(0.4, 0.8, 0.3);
@@ -70,16 +70,22 @@ pub fn primary_main(#[spirv(global_invocation_id)] id: UVec3, #[spirv(push_const
                 let ray_primitive = aabb_candidate.primitive(&ray_query);
 
                 let meta = meta_buf.load_indexed(ray_primitive.instance_custom_index);
-                let dims = meta.dimensions;
+                let dims = meta.dimensions();
                 let dims_f = dims.as_vec3();
 
                 let voxel_ray = Ray::new(obj_origin * dims_f, obj_direction * dims_f);
-                let grid = PalettedGrid::from_raw(raw_voxels.as_slice(), meta.offset, dims);
 
                 // this is not yet a part of sgpu
                 let t_min = unsafe { ray_query.get_ray_t_min() };
 
-                match grid.intersect(voxel_ray, t_min, best_t) {
+                let hit = match meta.voxel_volume_type {
+                    0 => PalettedGrid::from_raw(raw_voxels.as_slice(), meta.offset, dims).intersect(voxel_ray, t_min, best_t),
+                    1 => BrickMap::from_raw(raw_voxels.as_slice(), meta.offset, dims).intersect(voxel_ray, t_min, best_t),
+                    2 => SixtyFourTree::from_raw(raw_voxels.as_slice(), meta.offset, dims).intersect(voxel_ray, t_min, best_t),
+                    _ => None,
+                };
+
+                match hit {
                     Some(hit) if hit.t < best_t => {
                         aabb_candidate.generate(&ray_query, hit.t);
                         hit_material = hit.material;

@@ -1,5 +1,6 @@
 pub mod voxel_volume;
 
+/// Voxel edge length in metres: every voxel is a 10 cm cube.
 pub const VOXEL_WIDTH: f32 = 0.1;
 
 /// Identifier of a material. The id is an index into the GPU material buffer.
@@ -19,6 +20,14 @@ impl MaterialId {
     pub const LEAVES: Self = Self { id: 5 };
     pub const GOLD: Self = Self { id: 6 };
     pub const CRYSTAL: Self = Self { id: 7 };
+    pub const MOSS: Self = Self { id: 8 };
+    pub const LEAVES_LIGHT: Self = Self { id: 9 };
+    pub const BLOSSOM: Self = Self { id: 10 };
+    pub const SLATE: Self = Self { id: 11 };
+    pub const SAND: Self = Self { id: 12 };
+    pub const WATER: Self = Self { id: 13 };
+    pub const AUTUMN: Self = Self { id: 14 };
+    pub const CRYSTAL_ROSE: Self = Self { id: 15 };
 
     pub const fn new(id: u32) -> Self {
         Self { id }

@@ -1,12 +1,12 @@
 use crate::camera::Camera;
-use crate::scene::TestScene;
+use crate::model_scene::{self, ModelScene, VoxelFormat};
 use renderer::{CameraData, Renderer};
 use simple_window::{UpdateInfo, Window};
 
 pub struct Application {
     camera: Camera,
     renderer: Renderer,
-    scene: TestScene,
+    scene: ModelScene,
 
     width: u32,
     height: u32,
@@ -21,9 +21,9 @@ impl simple_window::Application for Application {
         let width = size.width.max(1);
         let height = size.height.max(1);
 
-        let camera = Camera::new(glam::vec3(0.0, 0.55, 9.8), width as f32 / height as f32, -std::f64::consts::FRAC_PI_2, -0.03);
-        let mut renderer = Renderer::new(window, width, height, &crate::scene::materials());
-        let scene = TestScene::new(&mut renderer);
+        let camera = Camera::new(glam::vec3(-3.0, 7.0, 22.0), width as f32 / height as f32, -std::f64::consts::FRAC_PI_2, -0.19);
+        let mut renderer = Renderer::new(window, width, height, &model_scene::materials());
+        let scene = ModelScene::new(&mut renderer, VoxelFormat::SixtyFourTree);
 
         Application {
             camera,

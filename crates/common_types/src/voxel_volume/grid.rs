@@ -23,12 +23,13 @@ impl PalletedGrid {
         Self::bits_for_len(self.materials.len())
     }
 
+    // Power-of-two bit widths keep reads to a shift and mask, no word crossing.
     #[inline]
     fn bits_for_len(count: usize) -> u32 {
         if count <= 1 {
             0
         } else {
-            u32::BITS - ((count as u32) - 1).leading_zeros()
+            super::packed_palette_bits(count)
         }
     }
 
@@ -81,7 +82,7 @@ impl PalletedGrid {
         }
     }
 
-    fn get_palette_index(&self, pos: UVec3) -> u32 {
+    pub(crate) fn get_palette_index(&self, pos: UVec3) -> u32 {
         let bits = self.bits_per_voxel();
         if bits == 0 {
             return 0;

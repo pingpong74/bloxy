@@ -13,7 +13,6 @@ sgpu-taskgraph.workspace = true
 simple-window.workspace = true
 
 glam.workspace = true
-offset-allocator.workspace = true
 slotmap.workspace = true
 
 [build-dependencies]
